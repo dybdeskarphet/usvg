@@ -23,12 +23,17 @@
 
 // usvgrender: render SVG file w/ software renderer (w/ and w/o XC rasterizer) and save SVG; see usage below
 
-static Image paintDoc(SvgDocument* doc, int paintflags, const std::string& outpngfile)
+// w, h: output size in pixels (document is scaled to fit), or 0 for document size; transparent: no background
+static Image paintDoc(SvgDocument* doc, int paintflags, const std::string& outpngfile, int w = 0, int h = 0,
+    bool transparent = false)
 {
-  Image image(doc->width().value, doc->height().value);
+  real docw = doc->width().value, doch = doc->height().value;
+  Image image(w > 0 ? w : int(docw), h > 0 ? h : int(doch));
   Painter painter(paintflags, &image);  //SRGB_AWARE  //| Painter::CACHE_IMAGES
   painter.beginFrame();
-  painter.fillRect(painter.deviceRect, Color::WHITE);
+  if(!transparent)
+    painter.fillRect(painter.deviceRect, Color::WHITE);
+  painter.scale(image.width/docw, image.height/doch);
   SvgPainter(&painter).drawNode(doc);  //, dirty);
   painter.endFrame();
 
@@ -41,20 +46,31 @@ static Image paintDoc(SvgDocument* doc, int paintflags, const std::string& outpn
 
 static int usage()
 {
-  PLATFORM_LOG("Usage: usvgrender [--font [<name>=]<file.ttf>]... <file.svg>\n"
+  PLATFORM_LOG("Usage: usvgrender [--font [<name>=]<file.ttf>]... [--out <file.png> [--size <w>[x<h>]]] <file.svg>\n"
       "  Renders <file>.svg to <file>_xc_out.png (XC rasterizer) and <file>_out.png (scanline rasterizer), compares\n"
       "  latter to <file>_ref.png if present, and saves SVG to <file>_out.svg\n"
       "  --font  load font file, w/ name for font-family (default: file name w/o extension); first font loaded is\n"
-      "          the default font; if no --font, Write's scribbleres/fonts/Roboto-Regular.ttf is used if found\n");
+      "          the default font; if no --font, Write's scribbleres/fonts/Roboto-Regular.ttf is used if found\n"
+      "  --out   instead, only render to <file.png> (XC rasterizer, transparent background), e.g. for app icons\n"
+      "  --size  w/ --out: output size in pixels (document is scaled to fit; h defaults to w); default is document\n"
+      "          size\n");
   return -100;
 }
 
 int main(int argc, char* argv[])
 {
   const char* svgfile = NULL;
+  const char* outfile = NULL;
+  int outw = 0, outh = 0;
   std::vector<std::pair<std::string, std::string>> fonts;  // name, file
   for(int ii = 1; ii < argc; ++ii) {
-    if(strcmp(argv[ii], "--font") == 0 && ii + 1 < argc) {
+    if(strcmp(argv[ii], "--out") == 0 && ii + 1 < argc)
+      outfile = argv[++ii];
+    else if(strcmp(argv[ii], "--size") == 0 && ii + 1 < argc) {
+      if(sscanf(argv[++ii], "%dx%d", &outw, &outh) < 1 || outw <= 0) { return usage(); }
+      if(outh <= 0) { outh = outw; }
+    }
+    else if(strcmp(argv[ii], "--font") == 0 && ii + 1 < argc) {
       std::string arg = argv[++ii];
       size_t eq = arg.find('=');
       if(eq != std::string::npos)
@@ -93,14 +109,24 @@ int main(int argc, char* argv[])
     else
       PLATFORM_LOG("Unable to load font %s\n", font.second.c_str());
   }
-  if(!nfonts)
+  if(!nfonts && !outfile)
     PLATFORM_LOG("Warning: no fonts loaded, so text will not be rendered (use --font <file.ttf>)\n");
 
   SvgDocument* doc = SvgParser().parseFile(svgfile);
+  if(!doc) {
+    PLATFORM_LOG("Error parsing %s\n", svgfile);
+    return 1;
+  }
 
   Painter boundsPaint(Painter::PAINT_NULL);
   SvgPainter boundsCalc(&boundsPaint);
   doc->boundsCalculator = &boundsCalc;
+
+  if(outfile) {
+    paintDoc(doc, Painter::PAINT_SW, outfile, outw, outh, true);
+    delete doc;
+    return FSPath(outfile).exists() ? 0 : 1;
+  }
 
   paintDoc(doc, Painter::PAINT_SW, filebase + "_xc_out.png");
   Image image = paintDoc(doc, Painter::PAINT_SW | Painter::SW_NO_XC, outpngfile);
