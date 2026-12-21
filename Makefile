@@ -35,9 +35,15 @@ SOURCES += \
 #  ../miniz/miniz_tinfl.c
 
 INC = . .. ../nanovgXC/src
-INCSYS = ../pugixml/src ../stb
+# stb headers (e.g. Ascend: make STB_DIR=../../tangram-es/core/deps/stb); relative to this folder
+STB_DIR ?= ../stb
+INCSYS = ../pugixml/src $(STB_DIR)
 DEFS = PUGIXML_NO_XPATH PUGIXML_NO_EXCEPTIONS NO_PAINTER_GL NO_PAINTER_SWU NO_MINIZ
 
 LIBS =
 
+ifeq ($(shell uname -s),Darwin)
+include ../ulib/make/mac.mk
+else
 include ../ulib/make/unix.mk
+endif
