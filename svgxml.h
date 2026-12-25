@@ -172,7 +172,7 @@ public:
 
   XmlStreamReader(std::istream& strm, unsigned int opts = ParseDefault) : starting(true)
   {
-    doc.load(strm, opts);
+    parseResult = doc.load(strm, opts);
     topNode = doc;
   }
 
